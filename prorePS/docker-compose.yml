@@ -1,0 +1,147 @@
+version: '3.8'
+
+networks:
+  ps-net:
+    driver: bridge
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    networks: [ps-net]
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 3s
+      retries: 5
+
+  ps-primary:
+    build: ./ps
+    container_name: ps-primary
+    networks: [ps-net]
+    environment:
+      - ROLE=primary
+      - REDIS_HOST=redis
+      - TAU_MAX=${TAU_MAX}
+      - SCENARIO=${SCENARIO}
+      - TOTAL_ITERATIONS=${TOTAL_ITERATIONS}
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  ps-backup:
+    build: ./ps
+    container_name: ps-backup
+    networks: [ps-net]
+    environment:
+      - ROLE=backup
+      - REDIS_HOST=redis
+      - TAU_MAX=${TAU_MAX}
+      - SCENARIO=${SCENARIO}
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  worker-1:
+    build: ./worker
+    container_name: worker-1
+    networks: [ps-net]
+    environment:
+      - WORKER_ID=1
+      - REDIS_HOST=redis
+      - DATA_SHARD_START=0
+      - DATA_SHARD_END=20000
+      - BATCH_SIZE=${BATCH_SIZE}
+      - LEARNING_RATE=${LEARNING_RATE}
+      - TOTAL_ITERATIONS=${TOTAL_ITERATIONS}
+      - TAU_MAX=${TAU_MAX}
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    depends_on: [ps-primary]
+
+  worker-2:
+    build: ./worker
+    container_name: worker-2
+    networks: [ps-net]
+    environment:
+      - WORKER_ID=2
+      - REDIS_HOST=redis
+      - DATA_SHARD_START=20000
+      - DATA_SHARD_END=40000
+      - BATCH_SIZE=${BATCH_SIZE}
+      - LEARNING_RATE=${LEARNING_RATE}
+      - TOTAL_ITERATIONS=${TOTAL_ITERATIONS}
+      - TAU_MAX=${TAU_MAX}
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    depends_on: [ps-primary]
+
+  worker-3:
+    build: ./worker
+    container_name: worker-3
+    networks: [ps-net]
+    environment:
+      - WORKER_ID=3
+      - REDIS_HOST=redis
+      - DATA_SHARD_START=40000
+      - DATA_SHARD_END=60000
+      - BATCH_SIZE=${BATCH_SIZE}
+      - LEARNING_RATE=${LEARNING_RATE}
+      - TOTAL_ITERATIONS=${TOTAL_ITERATIONS}
+      - TAU_MAX=${TAU_MAX}
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    depends_on: [ps-primary]
+
+  monitor:
+    build: ./monitor
+    container_name: monitor
+    networks: [ps-net]
+    environment:
+      - REDIS_HOST=redis
+      - SCENARIO=${SCENARIO}
+      - MONITOR_INTERVAL=${MONITOR_INTERVAL}
+      - W_CONFIRM=${W_CONFIRM}
+      - LAMBDA_DECAY=${LAMBDA_DECAY}
+      - ALPHA=${ALPHA}
+      - BETA=${BETA}
+      - GAMMA=${GAMMA}
+      - DELTA=${DELTA}
+      - THETA_BASE=${THETA_BASE}
+      - TAU_MAX=${TAU_MAX}
+    deploy:
+      resources:
+        limits:
+          cpus: '0.2'
+          memory: 128M
+    depends_on: [ps-primary, ps-backup]
+
+volumes:
+  redis-data:
